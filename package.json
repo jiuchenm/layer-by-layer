@@ -1,0 +1,12 @@
+{
+  "name": "layer-by-layer",
+  "private": true,
+  "type": "module",
+  "description": "逐层 Layer by Layer：一个循序渐进的深度学习学习笔记站点",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "marked": "^14.1.0"
+  }
+}

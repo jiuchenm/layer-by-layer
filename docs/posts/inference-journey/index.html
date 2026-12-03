@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一次请求的旅程：大模型推理到底在算什么 · 逐层</title>
+<meta name="description" content="读 DeepSeek 昇腾开源栈之前，先把 prefill、decode、KV cache 这几个词弄明白，再看三个仓库各自站在哪一层。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="">
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"></span><span class="brand-zh">逐层</span><span class="brand-en">Layer by Layer</span></a>
+    <nav class="nav"><a href="../../">文章</a><a href="../../about/">关于</a></nav>
+  </div>
+</header>
+<main>
+<article class="post">
+  <header class="post-header wrap-narrow">
+    <div class="post-kicker">读懂 DeepSeek 昇腾开源栈 · 第 1 篇</div>
+    <h1>一次请求的旅程：大模型推理到底在算什么</h1>
+    <p class="post-summary">读 DeepSeek 昇腾开源栈之前，先把 prefill、decode、KV cache 这几个词弄明白，再看三个仓库各自站在哪一层。</p>
+    <div class="post-meta"><span>2026 年 12 月 2 日</span><span>约 10 分钟读完</span></div>
+  </header>
+  <div class="post-art wrap-narrow"><div class="tile-clay"><svg viewBox="0 0 320 200" aria-hidden="true"><path d="M30 150 C 90 150, 90 60, 150 60 S 220 140, 290 50" fill="none" stroke="#141413" stroke-width="3" stroke-linecap="round"/><circle cx="30" cy="150" r="11" fill="#141413"/><circle cx="150" cy="60" r="11" fill="#faf9f5" stroke="#141413" stroke-width="3"/><circle cx="290" cy="50" r="11" fill="#141413"/><g fill="#141413" opacity=".85"><rect x="62" y="162" width="14" height="14" rx="3"/><rect x="82" y="162" width="14" height="14" rx="3"/><rect x="102" y="162" width="14" height="14" rx="3"/><rect x="122" y="162" width="14" height="14" rx="3" opacity=".35"/></g></svg></div></div>
+  <div class="post-body wrap-narrow">
+<nav class="toc" aria-label="本文目录"><div class="toc-title">本文目录</div><ol><li><a href="#这篇的概念拓扑">这篇的概念拓扑</a></li><li><a href="#先和扩散模型比一下">先和扩散模型比一下</a></li><li><a href="#kv-cache-把算过的东西留下来">KV cache：把算过的东西留下来</a></li><li><a href="#一次请求分成两段-prefill-和-decode">一次请求分成两段：prefill 和 decode</a></li><li><a href="#为什么-decode-要把很多用户攒在一起">为什么 decode 要把很多用户攒在一起</a></li><li><a href="#为什么推理是个系统问题">为什么推理是个系统问题</a></li><li><a href="#全栈地图">全栈地图</a></li><li><a href="#接下来怎么读">接下来怎么读</a></li><li><a href="#资料来源">资料来源</a></li></ol></nav>
+<p>2026 年 9 月 30 日，DeepSeek 开源了一批面向华为昇腾 950 芯片的基础库。11 月底，它又放出了自己线上在用的推理框架 DeepInfer。这个系列读其中三个仓库：</p>
+<ul>
+<li><a href="https://github.com/deepseek-ai/DeepInfer">DeepInfer</a>：推理框架，负责把模型跑成一个服务。</li>
+<li><a href="https://github.com/deepseek-ai/FlashMLA">FlashMLA</a>：注意力算子库，负责把 attention 这一步算快。</li>
+<li><a href="https://github.com/deepseek-ai/DeepEP-Ascend">DeepEP-Ascend</a>：通信库，负责让几十张卡一起算一个模型。</li>
+</ul>
+<p>直接打开它们的 README，会撞上一堵术语墙：prefill、decode、KV cache、EP、DP、TFLOPS、CUBE Core。每个词背后都是一小块知识，缺一块，后面就读不下去。</p>
+<p>所以这一篇先不碰昇腾，也不碰任何一行内核代码。它只回答一个问题：<strong>用户发来一句话，到模型回完这句话，机器到底算了什么。</strong> 这个问题想清楚了，后面四篇里的每个优化，你都能说出它在省哪一笔开销。</p>
+<h2 id="这篇的概念拓扑">这篇的概念拓扑</h2>
+<p>每篇文章开头都会有这样一张图。虚线框是我假设你已经会的，橙色是这篇要讲的，米色是后面的文章再讲的。箭头的意思是&quot;先懂左边，才能懂右边&quot;。</p>
+<div class="figure">
+<div class="figure-title">概念拓扑</div>
+<div class="topo-row"><span class="pill known">Transformer 前向</span><span class="arr">→</span><span class="pill new">自回归生成</span><span class="arr">→</span><span class="pill new">KV cache</span><span class="arr">→</span><span class="pill new">prefill 与 decode</span><span class="arr">→</span><span class="pill new">TTFT 与 TPS</span></div>
+<div class="topo-row"><span class="pill known">batch</span><span class="arr">→</span><span class="pill new">为什么 decode 要攒很多用户</span><span class="arr">→</span><span class="pill new">一张卡放不下</span><span class="arr">→</span><span class="pill later">多卡并行（第 4、5 篇）</span></div>
+<div class="topo-row"><span class="pill new">全栈地图</span><span class="arr">→</span><span class="pill later">芯片与算子（第 2 篇）</span><span class="arr">→</span><span class="pill later">FlashMLA（第 3 篇）</span><span class="arr">→</span><span class="pill later">DeepEP（第 4 篇）</span><span class="arr">→</span><span class="pill later">DeepInfer（第 5 篇）</span></div>
+<div class="legend"><span><span class="pill known">虚线</span>已经会的</span><span><span class="pill new">橙色</span>这篇讲</span><span><span class="pill later">米色</span>后面讲</span></div>
+</div>
+
+<h2 id="先和扩散模型比一下">先和扩散模型比一下</h2>
+<p>如果你训练过扩散模型，可以拿它当参照物。</p>
+<p>扩散模型的推理是固定步数的。比如采样 30 步，每一步把整张图（或整个 latent）送进网络，出来一张稍微干净一点的图。30 步走完，结果就有了。步数是你事先定好的，和图的内容无关。</p>
+<p>语言模型的推理不是这样。它一次只吐一个 token（可以粗略理解成一个字或半个词）。吐出来的 token 要接到输入的末尾，再送进网络，才能得到下一个。这个过程叫<strong>自回归</strong>。</p>
+<p>两者的差别带来两个后果：</p>
+<ol>
+<li>语言模型的步数等于输出长度。回答 1000 个 token，就要走 1000 步。</li>
+<li>每一步的输入都比上一步长一点。第 1000 步的输入，是全部提示词加上前面 999 个输出。</li>
+</ol>
+<p>第二点是麻烦的来源。如果每一步都老老实实把整个序列重新算一遍，第 1000 步的计算量就是第 1 步的很多倍，大部分是重复劳动。</p>
+<h2 id="kv-cache-把算过的东西留下来">KV cache：把算过的东西留下来</h2>
+<p>回忆一下 attention 的计算。对序列里的每个 token，每一层都会算出三个向量：query、key、value。新 token 要做的事，是拿自己的 query 去和前面所有 token 的 key 做点积，得到权重，再按权重把它们的 value 加起来。</p>
+<p>语言模型用的是因果注意力：一个 token 只能看它前面的 token，看不到后面的。这带来一个很好的性质：</p>
+<blockquote>
+<p>前面那些 token 的 key 和 value，不会因为后面多了新 token 而改变。</p>
+</blockquote>
+<p>既然不变，就不用重算。把每一层、每个 token 的 key 和 value 存下来，新 token 来的时候直接读。这块存下来的东西就叫 <strong>KV cache</strong>。</p>
+<p>有了它，每一步只需要对&quot;新来的那一个 token&quot;做前向计算。代价是内存：序列越长、层数越多，要存的就越多。</p>
+<div class="aside">
+<p><b>一个量级感。</b>在 FlashMLA 现在的格式里，DeepSeek-V4.1 每个 token 的一份主 KV 占 528 字节（FP8 精度，第 2 篇会讲 FP8）。一百万 token 的上下文，一份就是大约 0.5 GB。模型有很多层，线上同时有很多用户，所以 KV cache 怎么压缩、放在哪里、能不能跨请求复用，是整个推理系统设计的中心问题之一。</p>
+</div>
+
+<p>记住这句话，它在后面会反复出现：<strong>KV cache 是用内存换计算。</strong></p>
+<h2 id="一次请求分成两段-prefill-和-decode">一次请求分成两段：prefill 和 decode</h2>
+<p>有了 KV cache，一次请求自然地分成两个阶段。</p>
+<div class="figure">
+<div class="figure-title">一次请求的两个阶段</div>
+<div class="flow">
+<div class="step"><b>请求进来</b>提示词有 N 个 token</div><span class="arr">→</span>
+<div class="step sky"><b>prefill</b>N 个 token 一次送进模型，算出它们的 KV cache，顺便得到第 1 个输出 token</div><span class="arr">→</span>
+<div class="step olive"><b>decode</b>每步只算 1 个新 token，读 KV cache，再把自己的 KV 追加进去。重复到结束</div><span class="arr">→</span>
+<div class="step"><b>回答完成</b></div>
+</div>
+</div>
+
+<p><strong>prefill</strong>（预填充）处理的是用户发来的提示词。这些 token 是已知的，可以一次性并行算完，像训练时的一次前向。它的产物是 KV cache 和第一个输出 token。</p>
+<p><strong>decode</strong>（解码）是一个字一个字往外吐的阶段。每一步的计算量很小，但要走很多步，而且步与步之间不能并行。</p>
+<p>这两段的&quot;形状&quot;差别很大，值得列出来对比：</p>
+<div class="table-wrap"><table><thead><tr><th></th><th>prefill</th><th>decode</th></tr></thead><tbody><tr><td>每步处理多少 token</td><td>很多（几千到几十万）</td><td>每个用户 1 个（或几个）</td></tr>
+<tr><td>矩阵乘法的大小</td><td>大，芯片的算力能吃满</td><td>小，时间多花在读写内存和通信上</td></tr>
+<tr><td>用户感受到的指标</td><td>首字延迟 TTFT</td><td>出字速度 TPS</td></tr>
+<tr><td>更像什么</td><td>训练时的一次前向</td><td>一个高频的小循环</td></tr></tbody></table></div>
+<p>两个指标解释一下：</p>
+<ul>
+<li><strong>TTFT</strong>（time to first token）：从发出请求到看见第一个字的时间。主要由 prefill 决定。</li>
+<li><strong>TPS</strong>（tokens per second）：每秒吐多少个 token。主要由 decode 决定。它的倒数叫 TBT（两个 token 之间的间隔）。</li>
+</ul>
+<p>因为形状不同，适合它们的硬件配置和并行方式也不同。所以大规模的系统会把两段拆开，放在不同的机器上跑，这叫 <strong>prefill/decode 分离</strong>。DeepInfer 就是这样部署的，第 5 篇会细讲。</p>
+<h2 id="为什么-decode-要把很多用户攒在一起">为什么 decode 要把很多用户攒在一起</h2>
+<p>decode 每步只算一个 token，对一块能做几百 TFLOPS 的加速卡来说，这点活太少了。卡的大部分时间会花在启动计算、搬运数据这些固定开销上。</p>
+<p>解决办法你很熟悉：<strong>batch</strong>。把 60 个用户各自的&quot;下一个 token&quot;拼成一个 batch 一起算，固定开销被 60 个人分摊，单位成本就下来了。</p>
+<p>这解释了推理服务里的一对矛盾：</p>
+<ul>
+<li>batch 越大，每个 token 越便宜（吞吐高）。</li>
+<li>batch 越大，每一步越慢，单个用户的出字速度越低。</li>
+</ul>
+<p>所以推理系统的性能不是一个数字，而是一条曲线：横轴是每个用户的速度，纵轴是整台机器的总吞吐。DeepInfer 的 README 里放的就是这种曲线图。</p>
+<h2 id="为什么推理是个系统问题">为什么推理是个系统问题</h2>
+<p>到这里，单看一张卡，事情还算简单。真正的复杂来自下面三件事。</p>
+<p><strong>一、模型一张卡放不下。</strong> DeepSeek-V4.1-Flash 的主干有 552B（5520 亿）参数。即使压到每个参数一个字节甚至半个字节，也是几百 GB 的量级，远超一张卡的显存。模型必须切开放在很多张卡上。一旦切开，卡和卡之间就要传数据，通信就成了新的瓶颈。这是 DeepEP 要解决的问题。</p>
+<p><strong>二、上下文很长。</strong> V4.1 支持一百万 token 的上下文。如果每个新 token 都要和前面一百万个 token 逐一做 attention，算力吃不消。所以它用了稀疏注意力：每个 token 只挑几百个最相关的来看。怎么把这种&quot;挑着看&quot;的计算在芯片上算快，是 FlashMLA 要解决的问题。</p>
+<p><strong>三、同样的前缀会反复出现。</strong> 多轮对话里，第二轮请求的开头就是第一轮的全部内容。如果第一轮的 KV cache 还留着，第二轮的 prefill 就可以跳过这一大段。这要求有一个地方能长期存放 KV cache，并且能快速找回来。这是推理框架和存储系统要解决的问题。</p>
+<h2 id="全栈地图">全栈地图</h2>
+<p>现在可以看整张图了。从上到下，越往下越靠近硬件。</p>
+<div class="figure">
+<div class="figure-title">DeepSeek 推理栈的分层（橙色是本系列读的三个仓库）</div>
+<div class="stack">
+<div class="layer"><b>服务层</b><span>负载均衡、KV cache 存储、扩缩容<small>这部分和内部设施绑定，没有开源，但文档里讲了设计</small></span></div>
+<div class="layer hl"><b>推理框架</b><span>DeepInfer：调度、攒 batch、采样、并行策略</span></div>
+<div class="layer hl"><b>算子库</b><span>FlashMLA（注意力）<small>同一层还有 DeepGEMM（矩阵乘）、TileKernels、DeepSelect（Top-K 选择）</small></span></div>
+<div class="layer hl"><b>通信库</b><span>DeepEP / DeepEP-Ascend：多卡之间收发 token</span></div>
+<div class="layer"><b>编译与运行时</b><span>英伟达一侧是 CUDA；昇腾一侧是 CANN、Ascend C、毕昇编译器<small>还有 TileLang（写算子的语言）和 DeepJIT（运行时编译）</small></span></div>
+<div class="layer hl2"><b>硬件</b><span>NVIDIA SM100（B200 这一代 GPU）｜华为昇腾 950 NPU</span></div>
+</div>
+<div class="figure-note">每一层都有两套实现，一套给英伟达，一套给昇腾，上层接口尽量保持一致。这是这批开源最值得注意的地方：换芯片时，改的是下面几层的后端，而不是重写整个系统。</div>
+</div>
+
+<p>三个仓库各用一句话说：</p>
+<ul>
+<li><strong>FlashMLA</strong> 管&quot;一张卡内，attention 这一步怎么算到硬件的极限&quot;。</li>
+<li><strong>DeepEP-Ascend</strong> 管&quot;多张卡之间，token 怎么又快又省地送来送去&quot;。</li>
+<li><strong>DeepInfer</strong> 管&quot;把所有零件装起来，让成千上万个请求有序地流过这些卡&quot;。</li>
+</ul>
+<h2 id="接下来怎么读">接下来怎么读</h2>
+<p>顺序是从下往上走：</p>
+<ol>
+<li>第 2 篇先看硬件。昇腾 950 的一个计算核长什么样，和 GPU 有什么不一样，&quot;算子&quot;和 &quot;TFLOPS&quot; 是什么意思。</li>
+<li>第 3 篇读 FlashMLA。看一个注意力算子是怎么被一步步设计出来的。</li>
+<li>第 4 篇读 DeepEP-Ascend。先讲 MoE（混合专家），再讲专家并行和通信。</li>
+<li>第 5 篇读 DeepInfer。把前面的东西装成一个完整的服务。</li>
+</ol>
+<div class="takeaway">
+<h3>带走这几句</h3>
+<ul>
+<li>语言模型一次吐一个 token，步数等于输出长度。</li>
+<li>KV cache 把前面 token 的 key 和 value 存下来，用内存换计算。</li>
+<li>prefill 一次算很多 token，吃算力，决定首字延迟。decode 每步算一个，吃内存和通信，决定出字速度。</li>
+<li>decode 靠攒很多用户成一个 batch 来摊薄成本，吞吐和单用户速度要折中。</li>
+<li>模型放不下一张卡，上下文很长，前缀会重复。这三件事把推理变成了系统问题。</li>
+</ul>
+</div>
+
+<h2 id="资料来源">资料来源</h2>
+<ul>
+<li><a href="https://github.com/deepseek-ai/DeepInfer">DeepInfer README</a> 和它的 <a href="https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md">部署 Q&amp;A</a></li>
+<li><a href="https://github.com/deepseek-ai/FlashMLA">FlashMLA README</a>（KV cache 每 token 528 字节的格式说明）</li>
+<li><a href="https://arxiv.org/abs/2609.19969">DeepSeek-V4.1-Flash 论文</a>（参数量、上下文长度）</li>
+</ul>
+<p>资料截至 2026 年 12 月 2 日。</p>
+
+  </div>
+  <nav class="post-nav wrap-narrow">
+    <span></span>
+    <a class="post-nav-item next" href="../../posts/kernels-and-chips/"><span>下一篇</span><strong>算子与芯片：昇腾 950 和 GPU 有什么不一样</strong></a>
+  </nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div><span class="brand-zh">逐层</span> <span class="brand-en">Layer by Layer</span><p>把深度学习一层一层拆开看。</p></div>
+    <p class="footer-note">学习笔记，难免有错。文中的性能数字均来自各项目的公开文档，以原文为准。</p>
+  </div>
+</footer>
+</body>
+</html>

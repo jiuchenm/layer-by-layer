@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>逐层 Layer by Layer</title>
+<meta name="description" content="一份循序渐进的深度学习笔记。每篇文章先画出概念拓扑，再从上往下把前置知识讲清楚。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/style.css">
+</head>
+<body class="home">
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span><span class="brand-zh">逐层</span><span class="brand-en">Layer by Layer</span></a>
+    <nav class="nav"><a href="./">文章</a><a href="./about/">关于</a></nav>
+  </div>
+</header>
+<main>
+<section class="hero wrap">
+  <h1>把深度学习一层一层拆开看</h1>
+  <p>一份循序渐进的深度学习笔记。每篇文章先画出概念拓扑，再从上往下把前置知识讲清楚。</p>
+</section>
+<section class="series wrap">
+  <div class="series-head"><h2>读懂 DeepSeek 昇腾开源栈</h2><p>5 篇 · 建议按顺序读</p></div>
+  <div class="cards"><a class="card" href="./posts/inference-journey/">
+  <div class="card-art tile-clay"><svg viewBox="0 0 320 200" aria-hidden="true"><path d="M30 150 C 90 150, 90 60, 150 60 S 220 140, 290 50" fill="none" stroke="#141413" stroke-width="3" stroke-linecap="round"/><circle cx="30" cy="150" r="11" fill="#141413"/><circle cx="150" cy="60" r="11" fill="#faf9f5" stroke="#141413" stroke-width="3"/><circle cx="290" cy="50" r="11" fill="#141413"/><g fill="#141413" opacity=".85"><rect x="62" y="162" width="14" height="14" rx="3"/><rect x="82" y="162" width="14" height="14" rx="3"/><rect x="102" y="162" width="14" height="14" rx="3"/><rect x="122" y="162" width="14" height="14" rx="3" opacity=".35"/></g></svg></div>
+  <div class="card-body">
+    <div class="card-meta"><span>读懂 DeepSeek 昇腾开源栈 · 第 1 篇</span><span>2026 年 12 月 2 日</span></div>
+    <h3>一次请求的旅程：大模型推理到底在算什么</h3>
+    <p>读 DeepSeek 昇腾开源栈之前，先把 prefill、decode、KV cache 这几个词弄明白，再看三个仓库各自站在哪一层。</p>
+  </div>
+</a>
+<a class="card" href="./posts/kernels-and-chips/">
+  <div class="card-art tile-oat"><svg viewBox="0 0 320 200" aria-hidden="true"><rect x="95" y="35" width="130" height="130" rx="14" fill="none" stroke="#141413" stroke-width="3"/><rect x="118" y="58" width="84" height="48" rx="6" fill="#141413"/><rect x="118" y="116" width="38" height="28" rx="6" fill="#faf9f5" stroke="#141413" stroke-width="3"/><rect x="164" y="116" width="38" height="28" rx="6" fill="#faf9f5" stroke="#141413" stroke-width="3"/><g stroke="#141413" stroke-width="3" stroke-linecap="round"><path d="M70 65h25M70 100h25M70 135h25M225 65h25M225 100h25M225 135h25M125 10v25M160 10v25M195 10v25M125 165v25M160 165v25M195 165v25"/></g></svg></div>
+  <div class="card-body">
+    <div class="card-meta"><span>读懂 DeepSeek 昇腾开源栈 · 第 2 篇</span><span>2026 年 12 月 2 日</span></div>
+    <h3>算子与芯片：昇腾 950 和 GPU 有什么不一样</h3>
+    <p>什么是算子，什么叫&quot;达到硬件上限的 95%&quot;，昇腾的一个计算核里有哪些零件，FP8 和 FP4 又是什么。读内核代码前要有的硬件直觉。</p>
+  </div>
+</a>
+<a class="card" href="./posts/flashmla/">
+  <div class="card-art tile-sky"><svg viewBox="0 0 320 200" aria-hidden="true"><g fill="#141413"><circle cx="50" cy="100" r="10"/></g><g stroke="#141413" stroke-linecap="round"><path d="M60 100 L250 30" stroke-width="1" opacity=".25"/><path d="M60 100 L250 58" stroke-width="4"/><path d="M60 100 L250 86" stroke-width="1" opacity=".25"/><path d="M60 100 L250 114" stroke-width="3"/><path d="M60 100 L250 142" stroke-width="1" opacity=".25"/><path d="M60 100 L250 170" stroke-width="2"/></g><g><rect x="250" y="20" width="22" height="20" rx="4" fill="none" stroke="#141413" stroke-width="2" opacity=".4"/><rect x="250" y="48" width="22" height="20" rx="4" fill="#141413"/><rect x="250" y="76" width="22" height="20" rx="4" fill="none" stroke="#141413" stroke-width="2" opacity=".4"/><rect x="250" y="104" width="22" height="20" rx="4" fill="#141413"/><rect x="250" y="132" width="22" height="20" rx="4" fill="none" stroke="#141413" stroke-width="2" opacity=".4"/><rect x="250" y="160" width="22" height="20" rx="4" fill="#141413"/></g></svg></div>
+  <div class="card-body">
+    <div class="card-meta"><span>读懂 DeepSeek 昇腾开源栈 · 第 3 篇</span><span>2026 年 12 月 2 日</span></div>
+    <h3>FlashMLA：把注意力算到硬件上限的 95%</h3>
+    <p>从四行 PyTorch 出发，看一个稀疏注意力算子怎样在昇腾 950 上被设计出来。先算账，再定结构，最后排流水线。</p>
+  </div>
+</a>
+<a class="card" href="./posts/deepep-ascend/">
+  <div class="card-art tile-olive"><svg viewBox="0 0 320 200" aria-hidden="true"><g stroke="#141413" stroke-width="2" opacity=".55" fill="none"><path d="M80 50 L240 50 L240 150 L80 150 Z"/><path d="M80 50 L240 150M240 50 L80 150M160 30 L160 170M80 50 L160 170M240 50 L160 170M80 150 L160 30M240 150 L160 30"/></g><g fill="#141413"><circle cx="80" cy="50" r="13"/><circle cx="240" cy="50" r="13"/><circle cx="80" cy="150" r="13"/><circle cx="240" cy="150" r="13"/></g><g fill="#faf9f5" stroke="#141413" stroke-width="3"><circle cx="160" cy="30" r="11"/><circle cx="160" cy="170" r="11"/></g></svg></div>
+  <div class="card-body">
+    <div class="card-meta"><span>读懂 DeepSeek 昇腾开源栈 · 第 4 篇</span><span>2026 年 12 月 2 日</span></div>
+    <h3>DeepEP-Ascend：几百个专家怎么跨 64 张卡协作</h3>
+    <p>先讲 MoE 和专家并行，再看 token 在卡与卡之间怎么收发。通信为什么会成为瓶颈，这个库又是怎么对付它的。</p>
+  </div>
+</a>
+<a class="card" href="./posts/deepinfer/">
+  <div class="card-art tile-cactus"><svg viewBox="0 0 320 200" aria-hidden="true"><g fill="none" stroke="#141413" stroke-width="3"><rect x="40" y="36" width="240" height="34" rx="8"/><rect x="40" y="83" width="240" height="34" rx="8"/><rect x="40" y="130" width="240" height="34" rx="8"/></g><g fill="#141413"><rect x="52" y="46" width="60" height="14" rx="4"/><rect x="120" y="46" width="34" height="14" rx="4" opacity=".4"/><rect x="52" y="93" width="34" height="14" rx="4" opacity=".4"/><rect x="94" y="93" width="96" height="14" rx="4"/><rect x="52" y="140" width="130" height="14" rx="4"/><rect x="190" y="140" width="40" height="14" rx="4" opacity=".4"/><circle cx="262" cy="53" r="5"/><circle cx="262" cy="100" r="5"/><circle cx="262" cy="147" r="5"/></g></svg></div>
+  <div class="card-body">
+    <div class="card-meta"><span>读懂 DeepSeek 昇腾开源栈 · 第 5 篇</span><span>2026 年 12 月 2 日</span></div>
+    <h3>DeepInfer：把所有零件装成一个服务</h3>
+    <p>算子和通信库只是零件。这一篇看推理框架怎么安排卡、安排请求、安排缓存，以及它用了哪些办法让同样的硬件多吐一些 token。</p>
+  </div>
+</a></div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div><span class="brand-zh">逐层</span> <span class="brand-en">Layer by Layer</span><p>把深度学习一层一层拆开看。</p></div>
+    <p class="footer-note">学习笔记，难免有错。文中的性能数字均来自各项目的公开文档，以原文为准。</p>
+  </div>
+</footer>
+</body>
+</html>
