@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MindSpore 是什么：拿 PyTorch 对照着看 · 逐层</title>
+<meta name="description" content="同一个训练步骤，两个框架写出来差在哪。从这点差别出发，讲清自动微分的两种做法、动态图和静态图、以及为什么昇腾特别在意&quot;主机拖后腿&quot;。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="">
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"></span><span class="brand-zh">逐层</span><span class="brand-en">Layer by Layer</span></a>
+    <nav class="nav"><a href="../../">文章</a><a href="../../about/">关于</a></nav>
+  </div>
+</header>
+<main>
+<article class="post">
+  <header class="post-header wrap-narrow">
+    <div class="post-kicker">昇腾上的训练：MindSpore 与它的邻居 · 第 2 篇</div>
+    <h1>MindSpore 是什么：拿 PyTorch 对照着看</h1>
+    <p class="post-summary">同一个训练步骤，两个框架写出来差在哪。从这点差别出发，讲清自动微分的两种做法、动态图和静态图、以及为什么昇腾特别在意&quot;主机拖后腿&quot;。</p>
+    <div class="post-meta"><span>2026 年 12 月 3 日</span><span>约 11 分钟读完</span></div>
+  </header>
+  <div class="post-art wrap-narrow"><div class="tile-clay"><svg viewBox="0 0 320 200" aria-hidden="true"><g stroke="#141413" stroke-width="3" fill="none"><path d="M70 60 L150 100 L70 140M150 100 L230 60M150 100 L230 140M230 60 L280 100 L230 140"/></g><g fill="#141413"><circle cx="70" cy="60" r="12"/><circle cx="70" cy="140" r="12"/><circle cx="280" cy="100" r="12"/></g><g fill="#faf9f5" stroke="#141413" stroke-width="3"><rect x="134" y="84" width="32" height="32" rx="7"/><rect x="214" y="44" width="32" height="32" rx="7"/><rect x="214" y="124" width="32" height="32" rx="7"/></g></svg></div></div>
+  <div class="post-body wrap-narrow">
+<nav class="toc" aria-label="本文目录"><div class="toc-title">本文目录</div><ol><li><a href="#这篇的概念拓扑">这篇的概念拓扑</a></li><li><a href="#一个框架要做的四件事">一个框架要做的四件事</a></li><li><a href="#同一段代码-两种写法">同一段代码，两种写法</a></li><li><a href="#自动微分-录像带-还是函数变换">自动微分：录像带，还是函数变换</a></li><li><a href="#动态图和静态图">动态图和静态图</a></li><li><a href="#为什么昇腾特别在意这件事-主机瓶颈">为什么昇腾特别在意这件事：主机瓶颈</a></li><li><a href="#近两年的版本在忙什么">近两年的版本在忙什么</a></li><li><a href="#资料来源">资料来源</a></li></ol></nav>
+<p>MindSpore（中文名昇思）是华为在 2020 年开源的深度学习框架。它和 PyTorch 做的是同一类事，很多概念可以一一对应。</p>
+<p>所以这篇不从头介绍它，而是拿你熟悉的 PyTorch 当参照。先看同一段训练代码在两边怎么写，再顺着每一处不同往下挖，看背后是什么设计决定。</p>
+<h2 id="这篇的概念拓扑">这篇的概念拓扑</h2>
+<div class="figure">
+<div class="figure-title">概念拓扑</div>
+<div class="topo-row"><span class="pill known">PyTorch 训练循环</span><span class="arr">→</span><span class="pill new">框架要做的四件事</span><span class="arr">→</span><span class="pill new">同一段代码的两种写法</span></div>
+<div class="topo-row"><span class="pill known">loss.backward()</span><span class="arr">→</span><span class="pill new">自动微分：录像带，还是函数变换</span></div>
+<div class="topo-row"><span class="pill new">动态图 PyNative</span><span class="arr">→</span><span class="pill new">静态图与 jit</span><span class="arr">→</span><span class="pill new">MindIR 和编译优化</span><span class="arr">→</span><span class="pill new">图算融合</span></div>
+<div class="topo-row"><span class="pill known">算子、CUBE 与 VECTOR（上个系列）</span><span class="arr">→</span><span class="pill new">主机瓶颈 Host bound</span><span class="arr">→</span><span class="pill new">下沉执行</span><span class="arr">→</span><span class="pill new">动态图怎么追上来</span></div>
+<div class="legend"><span><span class="pill known">虚线</span>已经会的</span><span><span class="pill new">橙色</span>这篇讲</span></div>
+</div>
+
+<h2 id="一个框架要做的四件事">一个框架要做的四件事</h2>
+<p>不管叫什么名字，一个深度学习框架都在做这四件事：</p>
+<ol>
+<li><strong>提供张量和算子。</strong> 让你能写 <code>x @ w</code>，并把它变成加速卡上的计算。</li>
+<li><strong>自动求导。</strong> 你只写前向，它帮你算出每个参数的梯度。</li>
+<li><strong>决定怎么执行。</strong> 是你写一行它算一行，还是先看完整段代码再统一安排。</li>
+<li><strong>把计算分到多张卡上。</strong></li>
+</ol>
+<p>PyTorch 和 MindSpore 在第 1 件事上差别最小，在第 2、第 3 件事上的思路明显不同。第 4 件事留给下一篇。</p>
+<h2 id="同一段代码-两种写法">同一段代码，两种写法</h2>
+<p>一个最简单的训练步骤。先看 PyTorch：</p>
+<pre><code class="language-python">import torch
+from torch import nn
+
+class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(784, 10)
+    def forward(self, x):
+        return self.fc(x)
+
+net = Net()
+loss_fn = nn.CrossEntropyLoss()
+opt = torch.optim.AdamW(net.parameters(), lr=1e-3)
+
+def train_step(x, y):
+    loss = loss_fn(net(x), y)
+    opt.zero_grad()
+    loss.backward()        # 梯度被写到每个参数的 .grad 里
+    opt.step()
+    return loss
+</code></pre>
+<p>再看 MindSpore：</p>
+<pre><code class="language-python">import mindspore as ms
+from mindspore import nn
+
+class Net(nn.Cell):                      # Module 叫 Cell
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Dense(784, 10)      # Linear 叫 Dense
+    def construct(self, x):              # forward 叫 construct
+        return self.fc(x)
+
+net = Net()
+loss_fn = nn.CrossEntropyLoss()
+opt = nn.AdamW(net.trainable_params(), learning_rate=1e-3)
+
+def forward_fn(x, y):
+    return loss_fn(net(x), y)
+
+# 由&quot;算 loss 的函数&quot;得到&quot;算 loss 和梯度的函数&quot;
+grad_fn = ms.value_and_grad(forward_fn, None, opt.parameters)
+
+def train_step(x, y):
+    loss, grads = grad_fn(x, y)          # 梯度作为返回值拿到
+    opt(grads)                           # 交给优化器
+    return loss
+</code></pre>
+<p>改名的部分（Cell、Dense、construct）不重要，看两眼就习惯了。真正的差别在训练步骤里：</p>
+<ul>
+<li>PyTorch 有 <code>zero_grad()</code> 和 <code>backward()</code>，梯度藏在参数对象上。</li>
+<li>MindSpore 没有这两个调用。它先造出一个新函数 <code>grad_fn</code>，调用它，梯度作为返回值出来。</li>
+</ul>
+<p>这个差别不是写法偏好，它来自两种不同的自动微分方式。</p>
+<h2 id="自动微分-录像带-还是函数变换">自动微分：录像带，还是函数变换</h2>
+<p><strong>PyTorch 的做法像录像带。</strong> 前向计算时，每做一步运算，PyTorch 就在背后记一笔：这个张量是由哪个运算、从哪些输入得来的。前向跑完，这条记录就是一张完整的计算图。调用 <code>loss.backward()</code>，就是把录像带倒着放一遍，一路把梯度累加到每个参数的 <code>.grad</code> 上。</p>
+<p>这解释了你熟悉的几个习惯：</p>
+<ul>
+<li>要 <code>zero_grad()</code>，因为梯度是累加上去的，不清零就会和上一步的混在一起。</li>
+<li>推理时要 <code>torch.no_grad()</code>，因为不关的话它还在录，白占内存。</li>
+</ul>
+<p><strong>MindSpore 的做法是函数变换。</strong> 它把求导看成一个作用在函数上的操作：给我一个算 loss 的函数，我还你一个算梯度的函数。<code>ms.value_and_grad</code> 就是这个操作。</p>
+<p>按官方文档的说法，MindSpore 的前向计算不记录任何东西，只有调用 <code>grad</code> 时才根据前向的结构去构建反向。所以：</p>
+<ul>
+<li>不需要 <code>zero_grad()</code>，梯度是返回值，不存在哪里，也就没有残留。</li>
+<li>不需要 <code>no_grad()</code>，文档的原话是可以理解为&quot;前向计算均在 <code>torch.no_grad</code> 情况下进行&quot;。</li>
+<li>张量分成两种：普通的 <code>Tensor</code> 只参与计算；需要被训练的要声明成 <code>Parameter</code>。</li>
+</ul>
+<p>如果你用过 JAX，会觉得这一套很眼熟，它们是同一个流派。PyTorch 后来也加了 <code>torch.func.grad</code>，走的也是这个方向。</p>
+<p>函数式的写法有一个实际的好处：<strong>&quot;求梯度的函数&quot;本身是一个普通函数，可以被整个拿去编译和优化。</strong> 这就引出了下一节。</p>
+<h2 id="动态图和静态图">动态图和静态图</h2>
+<p>框架要做的第三件事，是决定怎么执行你写的代码。有两种方式。</p>
+<p><strong>动态图</strong>：Python 解释器执行到哪一行，框架就把那一行对应的算子发给加速卡算，算完拿回结果，再执行下一行。PyTorch 默认就是这样。MindSpore 里这个模式叫 <strong>PyNative</strong>，现在也是它的默认模式。</p>
+<p><strong>静态图</strong>：先不算。把整个函数的代码读一遍，转成一张计算图，对这张图做各种优化，然后再把优化过的图交给加速卡执行。MindSpore 里叫 <strong>Graph 模式</strong>。</p>
+<div class="table-wrap"><table><thead><tr><th></th><th>动态图</th><th>静态图</th></tr></thead><tbody><tr><td>什么时候知道全貌</td><td>不知道，走一步看一步</td><td>执行前就知道</td></tr>
+<tr><td>调试</td><td>容易，随时打印、随时断点</td><td>难，报错常常指向编译后的图</td></tr>
+<tr><td>Python 语法</td><td>随便用</td><td>有限制，要符合能被编译的子集</td></tr>
+<tr><td>优化空间</td><td>小</td><td>大：能合并算子、消除重复计算、提前安排内存</td></tr>
+<tr><td>第一次调用</td><td>立刻开始</td><td>要先编译，有等待</td></tr></tbody></table></div>
+<p>MindSpore 早期主推静态图，后来把默认改成了动态图。现在的用法是两者混合：整体按动态图写，对想加速的函数加一个装饰器。</p>
+<pre><code class="language-python">@ms.jit                       # 这个函数会被编译成静态图执行
+def train_step(x, y):
+    loss, grads = grad_fn(x, y)
+    opt(grads)
+    return loss
+</code></pre>
+<p><code>jit</code> 是 just-in-time 的缩写，第一次调用时编译，之后复用编译结果。PyTorch 里对应的东西是 <code>torch.compile</code>。</p>
+<h3 id="编译时发生了什么">编译时发生了什么</h3>
+<p><code>@ms.jit</code> 默认的工作方式是读源代码。它拿到函数的 Python 语法树，把它翻译成 MindSpore 自己的中间表示，叫 <strong>MindIR</strong>。之后的优化都在 MindIR 上做。</p>
+<p>官方文档举了两个很小的例子，能看出编译器在干什么：</p>
+<ul>
+<li>你写了 <code>x + 0</code>，编译器发现加 0 没有意义，直接返回 <code>x</code>。这叫代数化简。</li>
+<li>同一个子表达式算了两次，编译器只留一次，结果共用。这叫公共子表达式消除。</li>
+</ul>
+<p>真实的收益来自更大的优化，其中最重要的是<strong>图算融合</strong>：编译器在图上找出相邻的、可以合并的小算子，把它们合成一个，并自动生成这个新算子的代码。上个系列讲过融合的好处，中间结果不用回显存。区别是那边的融合算子是人手写的，这里是编译器自动找的。</p>
+<p><code>jit</code> 有一个优化级别的参数。O0 只做基本处理，编译快。O1 加上图算融合，文档给的数字是比 O0 平均快 15%。</p>
+<p>因为反向也是一个函数，它和前向一起被编译进同一张图。整个训练步骤，前向、反向、优化器更新，可以作为一个整体来优化。这是函数式自动微分带来的那个好处。</p>
+<h2 id="为什么昇腾特别在意这件事-主机瓶颈">为什么昇腾特别在意这件事：主机瓶颈</h2>
+<p>到这里你可能会问：PyTorch 一直是动态图，大家也用得好好的，静态图有那么重要吗？</p>
+<p>对昇腾来说，比对 GPU 更重要。原因是一个叫 <strong>Host bound</strong>（主机瓶颈）的问题。</p>
+<p>训练时有两个角色。主机（Host）是 CPU，跑着 Python 和框架。设备（Device）是加速卡。动态图模式下，每个算子都要经历这样一趟：</p>
+<div class="figure">
+<div class="figure-title">动态图下，一个算子的旅程</div>
+<div class="flow">
+<div class="step"><b>推导形状</b>主机算出输出张量的形状</div><span class="arr">→</span>
+<div class="step"><b>准备</b>主机算好参数、申请显存</div><span class="arr">→</span>
+<div class="step"><b>下发</b>主机把任务交给设备</div><span class="arr">→</span>
+<div class="step hl"><b>执行</b>设备真正做计算</div>
+</div>
+<div class="figure-note">前三步在 CPU 上，只有最后一步在加速卡上。一个大模型的一次迭代有成千上万个算子。</div>
+</div>
+
+<p>如果前三步加起来比第四步还慢，加速卡就会算完一个算子后闲着，等主机把下一个送来。MindSpore 的文档把这种空闲叫&quot;气泡&quot;。卡越快，算子越小，气泡越多。</p>
+<p>这个问题在上个系列里已经见过两次。decode 阶段算子很小，固定开销占比高，是同一回事。DeepInfer 的异步调度，让 CPU 排下一批的时间被卡的计算盖住，解决的也是同一回事。</p>
+<p>MindSpore 对付它有两套办法，分别对应两种图模式。</p>
+<h3 id="静态图的办法-整个沉下去">静态图的办法：整个沉下去</h3>
+<p>既然来回交互是问题，那就少交互。<strong>下沉执行</strong>的意思是：把编译好的整张图一次性交给设备，设备自己从头跑到尾，中间不找主机。</p>
+<p>昇腾的芯片设计配合了这一点。除了做计算的 AI Core，芯片上还有负责控制和任务分发的部件，所以它能自己把一张图跑完。下沉分三层，一层比一层彻底：</p>
+<ul>
+<li><strong>图下沉</strong>：一次迭代里的所有算子打包下发，每次迭代只交互一次。</li>
+<li><strong>数据下沉</strong>：训练数据通过专门的通道直接送到设备上的队列里，设备自己取。</li>
+<li><strong>循环下沉</strong>：连&quot;要不要进入下一次迭代&quot;的判断也放到设备上。跑完很多次迭代才向主机报告一次。</li>
+</ul>
+<p>这是 MindSpore 和昇腾一起设计带来的东西，也是&quot;全栈自己做&quot;的典型好处。文档里写明，GPU 后端不支持图下沉。</p>
+<h3 id="动态图的办法-一边走一边想办法">动态图的办法：一边走一边想办法</h3>
+<p>但静态图难写难调，大模型的研发者更愿意用动态图。所以近两年 MindSpore 的很多工作，是让动态图也拿到静态图的好处。</p>
+<p><strong>多级流水。</strong> 把上面那趟旅程的前三步拆开，交给不同的线程，像流水线一样同时进行：一个线程在给第 5 个算子推导形状时，另一个在给第 4 个算子申请内存，第三个在下发第 3 个算子。主机的多个核都用上了，下发速度就上去了。智谱在 GLM-Image 的公告里提到用了这个机制。</p>
+<p><strong>无图融合。</strong> 这是 2.9 版本（2026 年 5 月）的特性，想法很巧。动态图没有完整的图，按理说没法做融合。它的做法是：算子下发时先不急着执行，放进一个缓存池里攒着。攒到遇上一个不能融合的算子，或者有人要用中间结果的值了，再把池子里攒的这一串现场融合成一个算子，一起执行。用户的代码一行不用改。文档给的收益是平均 5% 到 15%。</p>
+<p>两种图模式的界线因此变模糊了。动态图里藏着一个小的即时编译器，在你看不见的地方攒出一段段局部的图来。</p>
+<h2 id="近两年的版本在忙什么">近两年的版本在忙什么</h2>
+<p>把最近几个版本的主题排在一起，能看出它的工作重心。</p>
+<div class="table-wrap"><table><thead><tr><th>版本</th><th>时间</th><th>主题</th></tr></thead><tbody><tr><td>2.6</td><td>2025 年</td><td>DeepSeek 开箱即用；重新设计 <code>jit</code> 接口；允许用户自己控制并行时的通信</td></tr>
+<tr><td>2.9</td><td>2026 年 5 月</td><td>无图融合；CPU 绑核，减少主机对大规模训练的干扰</td></tr>
+<tr><td>2.10</td><td>2026 年 7 月</td><td>面向超节点的并行；图算融合升级；基于 PyTorch 接口的推理加速</td></tr>
+<tr><td>2.11</td><td>2026 年 10 月</td><td>支持昇腾 950 的 MXFP8 低精度训练</td></tr></tbody></table></div>
+<p>三条线很清楚：让动态图更快，适配新一代芯片和超节点，以及向 PyTorch 生态靠拢。最后一条是第 4 篇的话题。</p>
+<div class="takeaway">
+<h3>带走这几句</h3>
+<ul>
+<li>MindSpore 和 PyTorch 的表面差别是改名：Cell、Dense、construct。深层差别在自动微分和执行方式。</li>
+<li>PyTorch 在前向时录下计算过程，再倒放求梯度。MindSpore 把求导当成对函数的变换，梯度是返回值，所以没有 zero_grad 和 no_grad。</li>
+<li>动态图走一步算一步，好调试。静态图先编译再执行，能做全局优化。MindSpore 默认动态图，用 <code>@ms.jit</code> 局部切换。</li>
+<li>主机准备算子的速度跟不上加速卡，卡就会空等。这是 Host bound。</li>
+<li>静态图靠"下沉"解决它：整张图交给设备自己跑。动态图靠多级流水和无图融合。</li>
+</ul>
+</div>
+
+<h2 id="资料来源">资料来源</h2>
+<ul>
+<li><a href="https://www.mindspore.cn/docs/zh-CN/r2.7.0/features/overview.html">MindSpore 设计概览</a>（架构分层、函数式微分、动静统一、下沉）</li>
+<li><a href="https://www.mindspore.cn/docs/zh-CN/r2.7.1/features/compile/compilation_guide.html">mindspore.jit 多级编译优化</a>（图捕获方式、O0 与 O1、图算融合、两个小例子）</li>
+<li><a href="https://www.mindspore.cn/docs/zh-CN/r2.2/migration_guide/typical_api_comparision.html">与 PyTorch 典型区别</a>（Cell、Parameter、不需要 no_grad 和 zero_grad）</li>
+<li><a href="https://www.mindspore.cn/docs/zh-CN/r2.5.0/model_train/train_process/optimize/sink_mode.html">下沉模式</a> 与 <a href="https://www.mindspore.cn/docs/zh-CN/r2.9.0/features/runtime/multilevel_pipeline.html">多级流水</a></li>
+<li><a href="https://www.mindspore.cn/version-updates/en/2_9_en">MindSpore 2.9 发布说明</a>（无图融合、绑核）与 <a href="https://www.mindspore.cn/version-updates/zh/2_11">2.11 发布说明</a></li>
+</ul>
+<p>两段训练代码是按官方文档的标准写法整理的，我没有在本机实际运行。&quot;录像带&quot;是我用的比喻，不是官方术语。版本表里 2.6 的具体月份我没有查到，只写了年份。</p>
+
+  </div>
+  <nav class="post-nav wrap-narrow">
+    <a class="post-nav-item" href="../../posts/mindspore-fact-check/"><span>上一篇</span><strong>国产模型主要在 MindSpore 上训练吗：一次事实核查</strong></a>
+    <a class="post-nav-item next" href="../../posts/distributed-training-mfu/"><span>下一篇</span><strong>一个模型切几刀：分布式训练与 MFU</strong></a>
+  </nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div><span class="brand-zh">逐层</span> <span class="brand-en">Layer by Layer</span><p>把深度学习一层一层拆开看。</p></div>
+    <p class="footer-note">学习笔记，难免有错。文中的性能数字均来自各项目的公开文档，以原文为准。</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>国产模型主要在 MindSpore 上训练吗：一次事实核查 · 逐层</title>
+<meta name="description" content="一个网站说 GLM-5 全程在昇腾和 MindSpore 上训练。顺着这句话往回查，看哪些有出处，哪些没有，以及昇腾上训练大模型实际走的是哪几条路。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body class="">
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="../../"><span class="brand-mark" aria-hidden="true"></span><span class="brand-zh">逐层</span><span class="brand-en">Layer by Layer</span></a>
+    <nav class="nav"><a href="../../">文章</a><a href="../../about/">关于</a></nav>
+  </div>
+</header>
+<main>
+<article class="post">
+  <header class="post-header wrap-narrow">
+    <div class="post-kicker">昇腾上的训练：MindSpore 与它的邻居 · 第 1 篇</div>
+    <h1>国产模型主要在 MindSpore 上训练吗：一次事实核查</h1>
+    <p class="post-summary">一个网站说 GLM-5 全程在昇腾和 MindSpore 上训练。顺着这句话往回查，看哪些有出处，哪些没有，以及昇腾上训练大模型实际走的是哪几条路。</p>
+    <div class="post-meta"><span>2026 年 12 月 3 日</span><span>约 10 分钟读完</span></div>
+  </header>
+  <div class="post-art wrap-narrow"><div class="tile-heather"><svg viewBox="0 0 320 200" aria-hidden="true"><g fill="#141413"><rect x="40" y="44" width="120" height="12" rx="6"/><rect x="40" y="72" width="170" height="12" rx="6" opacity=".35"/><rect x="40" y="100" width="90" height="12" rx="6"/><rect x="40" y="128" width="150" height="12" rx="6" opacity=".35"/><rect x="40" y="156" width="110" height="12" rx="6" opacity=".35"/></g><circle cx="214" cy="96" r="44" fill="#faf9f5" stroke="#141413" stroke-width="4"/><path d="M246 128 L284 166" stroke="#141413" stroke-width="7" stroke-linecap="round"/><path d="M194 97 l14 14 l28 -30" fill="none" stroke="#141413" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div>
+  <div class="post-body wrap-narrow">
+<nav class="toc" aria-label="本文目录"><div class="toc-title">本文目录</div><ol><li><a href="#这篇的概念拓扑">这篇的概念拓扑</a></li><li><a href="#先分清两件事">先分清两件事</a></li><li><a href="#追查-glm-5">追查 GLM-5</a></li><li><a href="#逐个模型核对">逐个模型核对</a></li><li><a href="#所以实际情况是什么">所以实际情况是什么</a></li><li><a href="#那-mindspore-还值得学吗">那 MindSpore 还值得学吗</a></li><li><a href="#资料来源">资料来源</a></li></ol></nav>
+<p>这个系列的起点是一句话。有个介绍 GLM-5 的网站写道：</p>
+<blockquote>
+<p>GLM-5 全程在华为昇腾芯片上基于 MindSpore 框架训练，实现从美国制程硬件的完全独立。</p>
+</blockquote>
+<p>类似的说法流传很广，容易让人得出一个印象：现在国产大模型主要是在 MindSpore 上训练的。</p>
+<p>我本来打算直接开始讲 MindSpore。但查资料的时候发现，这句话本身站不住。所以第一篇改成一次核查：把这个说法一层层往回追，看它落在什么证据上。这件事值得单独写，因为它决定了后面几篇该怎么读 MindSpore：是当成&quot;国产模型的主流训练框架&quot;来学，还是当成&quot;昇腾生态里的一条路线&quot;来学。</p>
+<h2 id="这篇的概念拓扑">这篇的概念拓扑</h2>
+<div class="figure">
+<div class="figure-title">概念拓扑</div>
+<div class="topo-row"><span class="pill known">训练与推理的区别</span><span class="arr">→</span><span class="pill new">"训练用了什么"和"推理适配了什么"是两件事</span><span class="arr">→</span><span class="pill new">追查 GLM-5 的说法</span></div>
+<div class="topo-row"><span class="pill new">一手来源与二手来源</span><span class="arr">→</span><span class="pill new">逐个模型核对</span><span class="arr">→</span><span class="pill new">昇腾上的两条训练路线</span></div>
+<div class="topo-row"><span class="pill later">MindSpore 的设计（第 2 篇）</span><span class="pill later">分布式训练与 MFU（第 3 篇）</span><span class="pill later">两条路线的全貌（第 4 篇）</span></div>
+<div class="legend"><span><span class="pill known">虚线</span>已经会的</span><span><span class="pill new">橙色</span>这篇讲</span><span><span class="pill later">米色</span>后面讲</span></div>
+</div>
+
+<h2 id="先分清两件事">先分清两件事</h2>
+<p>&quot;模型和国产芯片的关系&quot;至少有两种，难度差得很远。</p>
+<p><strong>推理适配</strong>：模型已经训练好了，权重是固定的。要做的是让它在某种芯片上跑起来、跑得快。只需要前向计算，涉及的算子种类有限，一台机器就能验证。上一个系列讲的 FlashMLA、DeepEP、DeepInfer 做的就是这件事。</p>
+<p><strong>训练</strong>：权重是从随机数一步步更新出来的。需要前向、反向、优化器，需要几千张卡连续稳定地跑几个星期到几个月，中间任何一张卡出错都可能让一次训练作废。对芯片、驱动、通信库、框架的要求都高出一大截。</p>
+<p>所以&quot;某模型适配了昇腾&quot;和&quot;某模型在昇腾上训练&quot;是完全不同的两句话。新闻稿里常见的是前一句，传着传着就变成了后一句。</p>
+<h2 id="追查-glm-5">追查 GLM-5</h2>
+<p>现在回到那句话，一步步往回查。</p>
+<p><strong>第一步，看说话的是谁。</strong> glm-5.org 不是智谱的官方网站。它的页脚只有自己的版权声明，页面上没有任何引用链接。关于训练的那句话没有给出处。</p>
+<p><strong>第二步，找官方的技术报告。</strong> 智谱为 GLM-5 发过一篇论文，<a href="https://arxiv.org/abs/2602.15763">GLM-5: from Vibe Coding to Agentic Engineering</a>。论文第 5 节的标题是&quot;让 GLM-5 适配中国芯片基础设施&quot;，内容是这些：</p>
+<ul>
+<li>适配了七家国产芯片：华为昇腾、摩尔线程、海光、寒武纪、昆仑芯、沐曦、燧原。</li>
+<li>以昇腾为例细讲。把 750B 参数的模型放进一台 Atlas 800T A3 服务器，靠的是混合精度量化（注意力部分 8 位，专家部分 4 位）。</li>
+<li>写了三个融合算子，优化了 vLLM-Ascend 和 SGLang 两个推理引擎。</li>
+</ul>
+<p>这一节从头到尾讲的都是推理。论文里没有任何一处说预训练用的是什么芯片、什么框架。全文没有出现 MindSpore 这个词。唯一被点名的训练框架是智谱自己的 slime，用于训练后期的强化学习阶段。</p>
+<p><strong>第三步，看别人查到了什么。</strong> 有一篇专门的<a href="https://www.airealist.ai/p/the-ai-chips-are-sovereign-the-code-isnt">核查文章</a>做了同样的追溯，结论一致。它还指出两点：路透社当时的报道说的是国产芯片用于&quot;推理&quot;；广为流传的&quot;10 万片昇腾 910B&quot;这个数字，源头是一篇没有引用的博客。这两点我没有逐一去核对原始报道，这里是转述。</p>
+<p><strong>结论。</strong> &quot;GLM-5 全程在昇腾和 MindSpore 上训练&quot;这个说法，目前找不到一手来源支持。</p>
+<p>要小心措辞。这不等于证明了它没有在昇腾上训练。智谱只是没说。准确的表述是：<strong>未经证实</strong>。</p>
+<h2 id="逐个模型核对">逐个模型核对</h2>
+<p>既然 GLM-5 的说法存疑，那就把常被提到的几个模型都查一遍。下表只记有论文或官方公告可查的内容。</p>
+<div class="table-wrap"><table><thead><tr><th>模型</th><th>训练硬件</th><th>训练框架</th><th>依据</th></tr></thead><tbody><tr><td>GLM-Image（智谱与华为，2026 年 1 月）</td><td>昇腾 Atlas 800T A2</td><td>MindSpore</td><td><a href="https://www.zhipuai.cn/zh/research/158">智谱官方公告</a>明确写了</td></tr>
+<tr><td>Xing4.1-Preview，285B（中国电信，2026 年 11 月）</td><td>8192 张昇腾 910C</td><td>论文称 MindSpore HyperParallel</td><td><a href="https://arxiv.org/abs/2611.22115">论文</a>明确写了，单一来源</td></tr>
+<tr><td>Pangu Ultra MoE，718B（华为，2025 年 5 月）</td><td>6000 张昇腾 NPU</td><td>MindSpeed 加 Megatron</td><td><a href="https://arxiv.org/abs/2505.04519">论文</a>明确写了</td></tr>
+<tr><td>openPangu-2.0-Pro，505B（华为，2026 年 11 月）</td><td>昇腾 950 超节点，1024 个 rank</td><td>HyperParallel</td><td><a href="https://www.mindspore.cn/technology-blogs/zh/2026-11-25">MindSpore 官方博客</a></td></tr>
+<tr><td>GLM-5，约 750B（智谱，2026 年 2 月）</td><td>未说明</td><td>未说明（后期用 slime）</td><td>论文只讲了推理适配</td></tr>
+<tr><td>DeepSeek-V3（2024 年底）</td><td>NVIDIA GPU</td><td>原版不是 MindSpore</td><td>MindSpore 社区后来做了一个<a href="https://cloud.tencent.com/developer/news/2158914">移植版</a></td></tr>
+<tr><td>DeepSeek V5（未发布）</td><td>传闻计划用昇腾 950</td><td>未知</td><td>只有&quot;产业消息&quot;，无官方确认</td></tr></tbody></table></div>
+<p>这张表有三个地方值得停下来看。</p>
+<p><strong>一、确认用了 MindSpore 的例子是有的。</strong> GLM-Image 是最清楚的一个。智谱的公告写明，它的自回归基座在昇腾和 MindSpore 上完成了从数据预处理到大规模训练的全流程。这是一个 9B 的自回归模型加一个 7B 的扩散解码器，规模比 GLM-5 小两个数量级。</p>
+<p><strong>二、华为自己最大的模型，用的不是 MindSpore。</strong> Pangu Ultra MoE 的论文写的是&quot;由 MindSpeed 平台和 Megatron 框架驱动&quot;。Megatron 是英伟达开源的大模型训练库，建立在 PyTorch 上。MindSpeed 是华为做的一个加速库，它的作用是让 Megatron 能在昇腾上跑。所以这条路线是：昇腾芯片，PyTorch 框架。</p>
+<p><strong>三、名字里带 MindSpore 的，不一定跑在 MindSpore 上。</strong> HyperParallel 的全称是 MindSpore HyperParallel，代码放在 MindSpore 的 GitHub 组织下。但它的仓库现在是一个 PyTorch 项目：启动命令是 <code>torchrun</code>，直接读取 Hugging Face 的模型定义。2026 年 9 月，它合并了一个改动，把原有的 MindSpore 后端整个删掉了。这件事第 4 篇会细讲。Xing4.1 的论文说自己用的是 MindSpore，而它依赖的这个工具后来变成了只支持 PyTorch，两者的时间先后和具体版本我没有办法确认。</p>
+<h2 id="所以实际情况是什么">所以实际情况是什么</h2>
+<p>把上面的东西合起来，比较准确的描述是这样的：</p>
+<ol>
+<li><strong>用昇腾芯片训练大模型，是真实发生的事。</strong> 有论文、有数字的就有好几个，规模从几千张卡到八千多张卡。</li>
+<li><strong>&quot;主要在 MindSpore 上训练&quot;没有依据。</strong> 在昇腾上训练，实际有两条路线。一条是 MindSpore 原生。另一条是 PyTorch 加上华为的适配插件 torch_npu。有公开记录的几个最大的模型里，走第二条路的不比第一条少。</li>
+<li><strong>很多模型根本没说。</strong> 包括这次的主角 GLM-5。没说就是不知道。</li>
+</ol>
+<div class="figure">
+<div class="figure-title">昇腾上训练大模型的两条路线</div>
+<div class="duo">
+<div class="a"><h4>路线一：MindSpore 原生</h4>模型用 MindSpore 的接口写。框架、编译器、芯片由同一家设计，可以做深度的协同优化。例子：GLM-Image。</div>
+<div class="b"><h4>路线二：PyTorch 加 torch_npu</h4>模型还是用 PyTorch 写，通过插件调用昇腾。现有的 PyTorch 代码和生态可以沿用。例子：Pangu Ultra MoE，以及现在的 HyperParallel。</div>
+</div>
+<div class="figure-note">两条路线在最底层是汇合的：它们都通过华为的 CANN 软件栈调用芯片。</div>
+</div>
+
+<h2 id="那-mindspore-还值得学吗">那 MindSpore 还值得学吗</h2>
+<p>值得，但理由要换一个。</p>
+<p>不是因为&quot;国产模型都用它&quot;。而是下面这三点：</p>
+<ul>
+<li><strong>它有真实的大规模使用。</strong> 上面的例子说明它不是摆设。</li>
+<li><strong>它的设计和 PyTorch 不一样。</strong> 自动微分的方式不同，执行的方式不同。对着一个不一样的设计去看，你会更清楚 PyTorch 为什么是现在这个样子。只学过一种框架的人，很难分清哪些是&quot;深度学习框架都这样&quot;，哪些只是&quot;PyTorch 恰好这样&quot;。</li>
+<li><strong>它要解决的问题是通用的。</strong> 怎么让主机不拖累加速卡，怎么把小算子合并，怎么把一个模型切到几千张卡上。这些问题不管走哪条路线都得面对，MindSpore 的文档和博客恰好把它们讲得比较细。</li>
+</ul>
+<p>接下来三篇按这个思路走：</p>
+<ul>
+<li>第 2 篇讲 MindSpore 本身，拿 PyTorch 对照着看。</li>
+<li>第 3 篇讲训练一个几百 B 的模型要怎么切，以及 MFU 这个指标。这一篇的内容两条路线通用。</li>
+<li>第 4 篇回到两条路线，把整个生态摆出来，再说说可以怎么动手。</li>
+</ul>
+<div class="takeaway">
+<h3>带走这几句</h3>
+<ul>
+<li>"适配了某芯片"通常指推理，"在某芯片上训练"是难得多的另一件事。</li>
+<li>GLM-5 的论文只讲了推理适配，没有说训练用的芯片和框架。"全程 MindSpore 训练"目前未经证实。</li>
+<li>确认用 MindSpore 训练的有 GLM-Image。华为自己的 Pangu Ultra MoE 用的是 PyTorch 系的 Megatron。</li>
+<li>昇腾上有两条训练路线：MindSpore 原生，和 PyTorch 加 torch_npu。</li>
+<li>读到一个惊人的技术说法时，先找一手来源：论文、官方公告、代码仓库。</li>
+</ul>
+</div>
+
+<h2 id="资料来源">资料来源</h2>
+<ul>
+<li><a href="https://arxiv.org/abs/2602.15763">GLM-5 技术报告</a>（第 5 节：国产芯片适配）</li>
+<li><a href="https://www.zhipuai.cn/zh/research/158">智谱：联合华为开源国产芯片训练的多模态模型</a>（GLM-Image）</li>
+<li><a href="https://arxiv.org/abs/2611.22115">TeleChat to Xing4</a>（Xing4.1-Preview 的训练设施）</li>
+<li><a href="https://arxiv.org/abs/2505.04519">Pangu Ultra MoE</a>（训练框架那一句）</li>
+<li><a href="https://github.com/mindspore-ai/hyper-parallel">HyperParallel 仓库</a> 及其 <a href="https://github.com/mindspore-ai/hyper-parallel/pull/846">#846 号改动</a></li>
+<li><a href="https://www.airealist.ai/p/the-ai-chips-are-sovereign-the-code-isnt">The AI Chips Are Sovereign. The Code Isn&#39;t.</a>（第三方核查，路透社报道和&quot;10 万片&quot;出处是转述自这里）</li>
+<li>起因页面：<a href="https://glm-5.org/zh/">glm-5.org</a></li>
+</ul>
+<p>说明几点。论文我读的是工具生成的摘要，不是逐字通读，可能有遗漏。表里的参数量和卡数都是各方自报。DeepSeek-V3 原版用 NVIDIA GPU 训练是我的既有了解，这次没有重新核对它的论文。资料截至 2026 年 12 月 3 日。</p>
+
+  </div>
+  <nav class="post-nav wrap-narrow">
+    <a class="post-nav-item" href="../../posts/deepinfer/"><span>上一篇</span><strong>DeepInfer：把所有零件装成一个服务</strong></a>
+    <a class="post-nav-item next" href="../../posts/mindspore-design/"><span>下一篇</span><strong>MindSpore 是什么：拿 PyTorch 对照着看</strong></a>
+  </nav>
+</article>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div><span class="brand-zh">逐层</span> <span class="brand-en">Layer by Layer</span><p>把深度学习一层一层拆开看。</p></div>
+    <p class="footer-note">学习笔记，难免有错。文中的性能数字均来自各项目的公开文档，以原文为准。</p>
+  </div>
+</footer>
+</body>
+</html>
