@@ -23,7 +23,7 @@
     <div class="post-kicker">昇腾上的训练：MindSpore 与它的邻居 · 第 3 篇</div>
     <h1>一个模型切几刀：分布式训练与 MFU</h1>
     <p class="post-summary">几百 B 参数的模型放不进一张卡，训练时要沿着好几个方向切开。先讲每种切法，再讲衡量切得好不好的指标 MFU，最后看三个在昇腾上的真实例子。</p>
-    <div class="post-meta"><span>2026 年 12 月 3 日</span><span>约 12 分钟读完</span></div>
+    <div class="post-meta"><span>2026 年 12 月 3 日</span><span>约 13 分钟读完</span></div>
   </header>
   <div class="post-art wrap-narrow"><div class="tile-oat"><svg viewBox="0 0 320 200" aria-hidden="true"><g fill="#141413"><rect x="44" y="40" width="50" height="120" rx="8"/><rect x="104" y="40" width="50" height="120" rx="8" opacity=".75"/><rect x="164" y="40" width="50" height="120" rx="8" opacity=".5"/><rect x="224" y="40" width="50" height="120" rx="8" opacity=".28"/></g><g stroke="#faf9f5" stroke-width="4"><path d="M44 80h230M44 120h230"/></g></svg></div></div>
   <div class="post-body wrap-narrow">
@@ -159,6 +159,7 @@
 <tr><td>报告的 MFU</td><td>30%</td><td>未在我读到的部分给出</td><td>51%</td></tr></tbody></table></div>
 <p>方向很明显：PP 和 TP 在退场，FSDP 加 EP 成了主角。</p>
 <p>我的理解是，这和硬件的变化有关。PP 和 TP 流行，是因为早先卡间带宽不够，它们的通信量相对小。但它们要么有气泡，要么把通信卡在计算中间。超节点把几十上百张卡用高带宽互联连在一起之后，FSDP &quot;每层传一遍整层权重&quot;的代价变得可以接受，而它的好处是简单：没有气泡，模型代码几乎不用改。这是我的推断，三份资料都没有直接这么说。</p>
+<p>补充（2026 年 12 月 4 日）：这个趋势不是普遍的。MiniMax M4 的技术报告显示它仍在用流水线并行，配合专家并行和上下文并行，见<a href="../minimax-m4-training/">这篇文章</a>。所以更准确的说法是各家在按自己的硬件和模型做选择，上面的趋势只是这三个昇腾例子里的情况。</p>
 <p>还要提醒一点：这三个 MFU 不能直接比。硬件代际不同，模型不同，测量口径也未必一致，而且都是自报。</p>
 <div class="takeaway">
 <h3>带走这几句</h3>
